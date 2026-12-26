@@ -1,0 +1,12 @@
+{
+  "/api/auth/login/route": "app/api/auth/login/route.js",
+  "/api/auth/status/route": "app/api/auth/status/route.js",
+  "/api/customers/route": "app/api/customers/route.js",
+  "/api/dashboard/route": "app/api/dashboard/route.js",
+  "/api/products/route": "app/api/products/route.js",
+  "/api/quotations/[id]/route": "app/api/quotations/[id]/route.js",
+  "/api/settings/ai-provider/status/route": "app/api/settings/ai-provider/status/route.js",
+  "/api/voice-quotation/confirm/route": "app/api/voice-quotation/confirm/route.js",
+  "/api/voice-quotation/process/route": "app/api/voice-quotation/process/route.js",
+  "/page": "app/page.js"
+}

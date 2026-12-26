@@ -1,0 +1,18 @@
+# GEMINI_API_KEY: Required for Gemini AI API calls.
+GEMINI_API_KEY="AIzaSyDVhXFmoy-KHPNLZFBXKnWd53SUESxfy0U"
+
+# APP_URL: The URL where this applet is hosted.
+APP_URL="http://localhost:3000"
+
+# Optional Server-side Google Drive Private Integration (NEVER expose to browser)
+GOOGLE_CLIENT_ID="420069445800-fineuo647cr2ng3bung7g3t81li84tb2.apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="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"
+GOOGLE_REDIRECT_URI="http://localhost:3000/api/auth/google/callback"
+GOOGLE_DRIVE_FOLDER_ID=""
+GOOGLE_TOKEN_ENCRYPTION_KEY="d407fd573480fcae065bc145cdd8cd26130a40a73c1b328d0520dcb31c3aa2d9"
+
+# File upload size limit in bytes (default: 5MB)
+MAX_UPLOAD_BYTES="5242880"
+
+# Allowed CORS origin for production (optional)
+ALLOWED_ORIGIN=""

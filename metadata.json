@@ -1,0 +1,6 @@
+{
+  "name": "AutoQuote TH — ระบบสร้างใบเสนอราคาอัตโนมัติ",
+  "description": "แพลตฟอร์มสร้างและอนุมัติใบเสนอราคา B2B พร้อมการคำนวณภาษีแม่นยำ Immutable Snapshot, Private Image Proxy และบันทึก Audit Trail ครบวงจร",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,259 @@
+// MVP Auto-Quotation System Blueprint v1.0 — Section 8 Logical Data Model
+// Target DB: Railway PostgreSQL (Standalone MVP; do not dual-write to ERP/Supabase)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  STAFF
+}
+
+enum QuotationStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  GENERATING
+  GENERATED
+  FAILED
+  ACCEPTED
+  SUPERSEDED
+}
+
+enum TaxMode {
+  EXCLUDED
+  INCLUDED
+  EXEMPT
+}
+
+enum StorageProviderType {
+  PRIVATE_LOCAL
+  GOOGLE_DRIVE_PRIVATE
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  title        String   @default("เจ้าหน้าที่")
+  passwordHash String
+  role         UserRole @default(STAFF)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  createdQuotations     Quotation[]             @relation("QuotationCreator")
+  approvedQuotations    Quotation[]             @relation("QuotationApprover")
+  googleDriveConnection GoogleDriveConnection?
+  auditLogs             AuditLog[]
+}
+
+model Customer {
+  id          String      @id @default(uuid())
+  code        String      @unique
+  name        String
+  contactName String      @default("")
+  email       String      @default("")
+  phone       String      @default("")
+  address     String      @default("")
+  taxId       String      @default("")
+  branch      String      @default("สำนักงานใหญ่")
+  notes       String      @default("")
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  quotations  Quotation[]
+
+  @@index([name])
+  @@index([taxId])
+}
+
+model Product {
+  id          String         @id @default(uuid())
+  sku         String         @unique
+  name        String
+  description String         @default("")
+  unit        String
+  unitPrice   Decimal        @db.Decimal(14, 2)
+  category    String         @default("ทั่วไป")
+  iconKey     String         @default("package")
+  isActive    Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  images      ProductImage[]
+  items       QuotationItem[]
+
+  @@index([name])
+  @@index([category])
+}
+
+model ProductImage {
+  id         String              @id @default(uuid())
+  productId  String
+  provider   StorageProviderType @default(GOOGLE_DRIVE_PRIVATE)
+  fileKey    String              @unique
+  mimeType   String
+  size       Int
+  sha256     String
+  uploadedBy String
+  createdAt  DateTime            @default(now())
+  product    Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+}
+
+model Quotation {
+  id                  String          @id @default(uuid())
+  number              String
+  revisionNo          Int             @default(1)
+  parentQuotationId   String?
+  customerId          String
+  status              QuotationStatus @default(DRAFT)
+  currency            String          @default("THB")
+  taxMode             TaxMode         @default(EXCLUDED)
+  taxRate             Decimal         @db.Decimal(5, 2) @default(7.00)
+  subtotal            Decimal         @db.Decimal(14, 2)
+  itemDiscountTotal   Decimal         @db.Decimal(14, 2) @default(0)
+  billDiscountPercent Decimal         @db.Decimal(5, 2) @default(0)
+  billDiscountAmount  Decimal         @db.Decimal(14, 2) @default(0)
+  totalBeforeTax      Decimal         @db.Decimal(14, 2)
+  taxAmount           Decimal         @db.Decimal(14, 2)
+  grandTotal          Decimal         @db.Decimal(14, 2)
+  issueDate           DateTime        @db.Date
+  validUntil          DateTime        @db.Date
+  paymentTerms        String          @default("")
+  deliveryTerms       String          @default("")
+  remarks             String          @default("")
+  referencePo         String          @default("")
+  createdById         String
+  approvedById        String?
+  submittedAt         DateTime?
+  approvedAt          DateTime?
+  acceptedAt          DateTime?
+  acceptanceEvidence  String?
+  failureReason       String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  customer   Customer            @relation(fields: [customerId], references: [id])
+  createdBy  User                @relation("QuotationCreator", fields: [createdById], references: [id])
+  approvedBy User?               @relation("QuotationApprover", fields: [approvedById], references: [id])
+  items      QuotationItem[]
+  revisions  QuotationRevision[]
+  documents  QuotationDocument[]
+
+  @@unique([number, revisionNo])
+  @@index([status])
+  @@index([customerId])
+}
+
+model QuotationItem {
+  id                  String   @id @default(uuid())
+  quotationId         String
+  productId           String?
+  skuSnapshot         String
+  nameSnapshot        String
+  descriptionSnapshot String   @default("")
+  unitSnapshot        String
+  qty                 Decimal  @db.Decimal(14, 4)
+  unitPrice           Decimal  @db.Decimal(14, 2)
+  discountPercent     Decimal  @db.Decimal(5, 2) @default(0)
+  discountAmount      Decimal  @db.Decimal(14, 2) @default(0)
+  lineSubtotal        Decimal  @db.Decimal(14, 2)
+  lineTotal           Decimal  @db.Decimal(14, 2)
+  imageFileKey        String?
+  quotation           Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  product             Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([quotationId])
+}
+
+model QuotationRevision {
+  id                 String              @id @default(uuid())
+  quotationId        String
+  revisionNo         Int
+  status             String
+  snapshotJson       Json
+  snapshotChecksum   String
+  approvedById       String
+  approvedByName     String
+  approvedAt         DateTime
+  acceptedAt         DateTime?
+  acceptanceEvidence String?
+  reason             String              @default("")
+  quotation          Quotation           @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  documents          QuotationDocument[]
+
+  @@unique([quotationId, revisionNo])
+}
+
+model QuotationSequence {
+  periodYYYYMM String @id
+  lastNumber   Int    @default(0)
+}
+
+model QuotationDocument {
+  id              String              @id @default(uuid())
+  quotationId     String
+  revisionId      String
+  revisionNo      Int
+  fileName        String
+  mimeType        String              @default("application/pdf")
+  storageProvider StorageProviderType @default(GOOGLE_DRIVE_PRIVATE)
+  storageKey      String              @unique
+  checksum        String
+  generatedById   String
+  generatedAt     DateTime            @default(now())
+  quotation       Quotation           @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  revision        QuotationRevision   @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+
+  @@unique([revisionId, storageKey])
+  @@index([quotationId])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  actorId      String
+  actorName    String
+  actorRole    UserRole
+  action       String
+  entityType   String
+  entityId     String
+  entityLabel  String
+  statusBefore String?
+  statusAfter  String?
+  reason       String?
+  changesJson  Json?
+  createdAt    DateTime @default(now())
+  actor        User     @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model GoogleDriveConnection {
+  id                    String   @id @default(uuid())
+  userId                String   @unique
+  connectedEmail        String
+  encryptedRefreshToken String
+  scopes                String
+  updatedAt             DateTime @updatedAt
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model StorageFolderSetting {
+  id                 String              @id @default(uuid())
+  provider           StorageProviderType @default(GOOGLE_DRIVE_PRIVATE)
+  driveType          String              @default("SHARED_DRIVE")
+  folderId           String
+  folderName         String
+  enforcePrivateOnly Boolean             @default(true)
+  configuredBy       String
+  updatedAt          DateTime            @updatedAt
+}
