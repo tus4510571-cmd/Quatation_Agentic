@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Pool } from 'pg';
 import type { DatabaseSchema } from '@shared-types/index';
 import { serverEnv } from '../config/env.ts';
 import { createInitialSeedData, DEFAULT_AI_PROVIDER } from './seed.ts';
@@ -9,6 +10,73 @@ const DB_FILE = path.join(serverEnv.dataDir, 'quotation-db.json');
 declare global {
   var _autoQuoteDbCache: DatabaseSchema | undefined;
   var _autoQuoteWriteQueue: Promise<void> | undefined;
+  var _autoQuotePgPool: Pool | undefined;
+  var _autoQuotePgHydrated: boolean | undefined;
+}
+
+function getPgPool(): Pool | null {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) return null;
+  if (!globalThis._autoQuotePgPool) {
+    globalThis._autoQuotePgPool = new Pool({
+      connectionString: url,
+      ssl: url.includes('railway.internal') || url.includes('localhost')
+        ? false
+        : { rejectUnauthorized: false },
+    });
+  }
+  return globalThis._autoQuotePgPool;
+}
+
+async function ensurePgTable(pool: Pool): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS autoquote_state (
+      id TEXT PRIMARY KEY,
+      data JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+}
+
+async function hydrateFromPg(): Promise<void> {
+  if (globalThis._autoQuotePgHydrated) return;
+  const pool = getPgPool();
+  if (!pool) return;
+  try {
+    await ensurePgTable(pool);
+    const res = await pool.query<{ data: DatabaseSchema }>(
+      'SELECT data FROM autoquote_state WHERE id = $1 LIMIT 1',
+      ['primary'],
+    );
+    if (res.rows[0]?.data) {
+      const parsed = res.rows[0].data;
+      if (!parsed.settings.aiProvider) {
+        parsed.settings.aiProvider = { ...DEFAULT_AI_PROVIDER };
+      }
+      globalThis._autoQuoteDbCache = parsed;
+    } else if (globalThis._autoQuoteDbCache) {
+      await persistToPg(globalThis._autoQuoteDbCache);
+    }
+    globalThis._autoQuotePgHydrated = true;
+  } catch (err) {
+    console.error('PostgreSQL hydration failed (using local cache):', err);
+  }
+}
+
+async function persistToPg(data: DatabaseSchema): Promise<void> {
+  const pool = getPgPool();
+  if (!pool) return;
+  try {
+    await ensurePgTable(pool);
+    await pool.query(
+      `INSERT INTO autoquote_state (id, data, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+      ['primary', JSON.stringify(data)],
+    );
+  } catch (err) {
+    console.error('PostgreSQL persist failed:', err);
+  }
 }
 
 function ensureDirs(): void {
@@ -41,6 +109,7 @@ export function loadDb(): DatabaseSchema {
   const initial = createInitialSeedData();
   persistSync(initial);
   globalThis._autoQuoteDbCache = initial;
+  void hydrateFromPg();
   return initial;
 }
 
@@ -65,9 +134,11 @@ export async function withDbTransaction<T>(
 
   await prev;
   try {
+    await hydrateFromPg();
     const db = loadDb();
     const result = await mutator(db);
     persistSync(db);
+    await persistToPg(db);
     return result;
   } finally {
     release();
