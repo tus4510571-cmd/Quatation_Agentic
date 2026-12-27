@@ -1,18 +1,6 @@
 {
   "version": 1,
-  "users": [
-    {
-      "id": "bb5b0fe3-602e-435e-af4c-8311016ce7c8",
-      "email": "tus@test.com",
-      "name": "tus",
-      "role": "OWNER",
-      "title": "กรรมการผู้จัดการ / เจ้าของระบบ",
-      "passwordHash": "cf2c27e3062050d6036132d5d9ee1afa:25ee3ddfcdd58e3c5561f9cf0f105706de6e3c7df7558e0d6a2ffa6c25c0f9ca588b75567439efa9628fdae1f564720abe2961fabd6884ae76c03035f6026d11",
-      "isActive": true,
-      "createdAt": "2026-12-26T08:47:23.554Z",
-      "updatedAt": "2026-12-26T08:47:23.554Z"
-    }
-  ],
+  "users": [],
   "customers": [
     {
       "id": "cust-siam-mfg",
@@ -735,5 +723,6 @@
       "updatedAt": "2026-12-26T08:47:07.884Z",
       "updatedBy": "System Default"
     }
-  }
+  },
+  "sessions": []
 }
