@@ -4,7 +4,7 @@ import { readPrivateImageById } from '@/modules/storage/storage.provider.ts';
 
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    requireAuthUser(req.headers);
+    await requireAuthUser(req.headers);
     const { id } = await context.params;
     const { fileRecord, data } = await readPrivateImageById(id);
     return new Response(new Uint8Array(data), {

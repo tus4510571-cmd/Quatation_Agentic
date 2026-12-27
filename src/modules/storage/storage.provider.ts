@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SafeUser, StoredFileEntity } from '@shared-types/index';
 import { serverEnv } from '../config/env.ts';
-import { loadDb, withDbTransaction } from '../shared/store.ts';
+import { getReadyPg, loadDb, pgQuery, withDbTransaction } from '../shared/store.ts';
 import { appendAuditLog } from '../audit/audit.service.ts';
 
 export interface ValidatedUpload {
@@ -92,7 +92,46 @@ class PrivateLocalStorageProvider implements StorageProvider {
   }
 }
 
-export const storageProvider: StorageProvider = new PrivateLocalStorageProvider();
+/** Keeps images in PostgreSQL when it is configured, so they survive redeploys and every host sees them. */
+class PrivateStorageProvider extends PrivateLocalStorageProvider {
+  async saveFile(buffer: Buffer, extension: string): Promise<StorageSaveResult> {
+    const pg = await getReadyPg();
+    if (!pg) return super.saveFile(buffer, extension);
+    const storageKey = `${crypto.randomUUID()}${extension}`;
+    await pgQuery(pg, 'INSERT INTO autoquote_files (storage_key, data) VALUES ($1, $2)', [
+      storageKey,
+      buffer,
+    ]);
+    return {
+      provider: this.providerName,
+      storageKey,
+      sha256: crypto.createHash('sha256').update(buffer).digest('hex'),
+      size: buffer.length,
+    };
+  }
+
+  async readFile(storageKey: string): Promise<Buffer> {
+    const pg = await getReadyPg();
+    if (pg) {
+      const rows = await pgQuery<{ data: Buffer }>(
+        pg,
+        'SELECT data FROM autoquote_files WHERE storage_key = $1',
+        [storageKey],
+      );
+      if (rows[0]) return rows[0].data;
+    }
+    // Images uploaded before they were kept in PostgreSQL are still on the local disk.
+    return super.readFile(storageKey);
+  }
+
+  async deleteFile(storageKey: string): Promise<void> {
+    const pg = await getReadyPg();
+    if (pg) await pgQuery(pg, 'DELETE FROM autoquote_files WHERE storage_key = $1', [storageKey]);
+    await super.deleteFile(storageKey);
+  }
+}
+
+export const storageProvider: StorageProvider = new PrivateStorageProvider();
 
 declare global {
   var _autoQuoteUploadTimestamps: Map<string, number[]> | undefined;

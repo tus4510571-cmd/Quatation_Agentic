@@ -5,7 +5,7 @@ import { handleServiceError, jsonError, jsonOk } from '@/modules/shared/http.ts'
 
 export async function GET(req: Request) {
   try {
-    requireAuthUser(req.headers);
+    await requireAuthUser(req.headers);
     const { searchParams } = new URL(req.url);
     return jsonOk({
       quotations: listQuotations({
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const actor = requireAuthUser(req.headers);
+    const actor = await requireAuthUser(req.headers);
     const body = await req.json();
     const parsed = quotationInputSchema.safeParse(body);
     if (!parsed.success) {

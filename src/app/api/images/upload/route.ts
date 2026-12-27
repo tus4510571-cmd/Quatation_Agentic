@@ -5,7 +5,7 @@ import { uploadPrivateImage } from '@/modules/storage/storage.provider.ts';
 
 export async function POST(req: Request) {
   try {
-    const actor = requireAuthUser(req.headers);
+    const actor = await requireAuthUser(req.headers);
     const body = await req.json();
     const parsed = uploadImageSchema.safeParse(body);
     if (!parsed.success) {

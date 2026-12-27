@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { SafeUser, UserEntity, UserRole } from '@shared-types/index';
 import { serverEnv } from '../config/env.ts';
-import { ensurePgHydrated, loadDb, withDbTransaction } from '../shared/store.ts';
+import { getReadyPg, loadDb, pgQuery, refreshDb, withDbTransaction } from '../shared/store.ts';
 import { appendAuditLog } from '../audit/audit.service.ts';
 import { getBearerTokenFromHeaders } from '../shared/http.ts';
 
@@ -58,54 +58,88 @@ export function sanitizeUser(user: UserEntity): SafeUser {
   };
 }
 
-export function createSession(userId: string): { token: string; expiresAt: string } {
+/** Sessions live in PostgreSQL when it is configured, so every host accepts the same login. */
+export async function createSession(userId: string): Promise<{ token: string; expiresAt: string }> {
   const token = crypto.randomBytes(32).toString('base64url');
   const tokenHash = hashToken(token);
   const expiresAt = Date.now() + serverEnv.sessionTtlMs;
-  getSessions().set(tokenHash, { userId, tokenHash, expiresAt });
+  const pg = await getReadyPg();
+  if (pg) {
+    await pgQuery(pg, 'DELETE FROM autoquote_sessions WHERE expires_at < NOW()');
+    await pgQuery(
+      pg,
+      'INSERT INTO autoquote_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
+      [tokenHash, userId, new Date(expiresAt)],
+    );
+  } else {
+    getSessions().set(tokenHash, { userId, tokenHash, expiresAt });
+  }
   return { token, expiresAt: new Date(expiresAt).toISOString() };
 }
 
-export function revokeSession(token: string): void {
-  getSessions().delete(hashToken(token));
+export async function revokeSession(token: string): Promise<void> {
+  const pg = await getReadyPg();
+  if (pg) {
+    await pgQuery(pg, 'DELETE FROM autoquote_sessions WHERE token_hash = $1', [hashToken(token)]);
+  } else {
+    getSessions().delete(hashToken(token));
+  }
 }
 
-export function revokeUserSessions(userId: string): void {
+export async function revokeUserSessions(userId: string): Promise<void> {
+  const pg = await getReadyPg();
+  if (pg) {
+    await pgQuery(pg, 'DELETE FROM autoquote_sessions WHERE user_id = $1', [userId]);
+    return;
+  }
   const sessions = getSessions();
   for (const [key, sess] of sessions.entries()) {
     if (sess.userId === userId) sessions.delete(key);
   }
 }
 
-export function authenticateToken(rawToken: string | null): SafeUser | null {
-  if (!rawToken) return null;
-  const sessions = getSessions();
-  const tokenHash = hashToken(rawToken);
-  const session = sessions.get(tokenHash);
+async function findSessionUserId(tokenHash: string): Promise<string | null> {
+  const pg = await getReadyPg();
+  if (pg) {
+    const rows = await pgQuery<{ user_id: string }>(
+      pg,
+      'SELECT user_id FROM autoquote_sessions WHERE token_hash = $1 AND expires_at > NOW()',
+      [tokenHash],
+    );
+    return rows[0]?.user_id ?? null;
+  }
+  const session = getSessions().get(tokenHash);
   if (!session) return null;
   if (Date.now() > session.expiresAt) {
-    sessions.delete(tokenHash);
+    getSessions().delete(tokenHash);
     return null;
   }
-  const db = loadDb();
-  const user = db.users.find((u) => u.id === session.userId && u.isActive);
-  if (!user) {
-    sessions.delete(tokenHash);
-    return null;
-  }
-  return sanitizeUser(user);
+  return session.userId;
 }
 
-export function requireAuthUser(headers: Headers): SafeUser {
-  const user = authenticateToken(getBearerTokenFromHeaders(headers));
+/** Also loads the latest data, so handlers can read with loadDb() right after it. */
+export async function authenticateToken(rawToken: string | null): Promise<SafeUser | null> {
+  if (!rawToken) return null;
+  const userId = await findSessionUserId(hashToken(rawToken));
+  if (!userId) return null;
+  await refreshDb();
+  const user = loadDb().users.find((u) => u.id === userId && u.isActive);
+  return user ? sanitizeUser(user) : null;
+}
+
+export async function requireAuthUser(headers: Headers): Promise<SafeUser> {
+  const user = await authenticateToken(getBearerTokenFromHeaders(headers));
   if (!user) {
     throw { status: 401, message: 'กรุณาเข้าสู่ระบบก่อนใช้งาน (Unauthorized)' };
   }
   return user;
 }
 
-export function requireRoleUser(headers: Headers, ...allowedRoles: UserRole[]): SafeUser {
-  const user = requireAuthUser(headers);
+export async function requireRoleUser(
+  headers: Headers,
+  ...allowedRoles: UserRole[]
+): Promise<SafeUser> {
+  const user = await requireAuthUser(headers);
   if (!allowedRoles.includes(user.role)) {
     throw { status: 403, message: 'คุณไม่มีสิทธิ์ดำเนินการนี้ (Forbidden)' };
   }
@@ -113,7 +147,7 @@ export function requireRoleUser(headers: Headers, ...allowedRoles: UserRole[]): 
 }
 
 export async function getAuthStatus() {
-  await ensurePgHydrated();
+  await refreshDb();
   const db = loadDb();
   return {
     needsSetup: db.users.length === 0,
@@ -128,7 +162,7 @@ export async function setupFirstOwner(data: {
   title: string;
   password: string;
 }) {
-  return withDbTransaction((db) => {
+  const owner = await withDbTransaction((db) => {
     if (db.users.length > 0) {
       throw { status: 409, message: 'ระบบตั้งค่าบัญชีผู้ดูแลหลักเรียบร้อยแล้ว กรุณาเข้าสู่ระบบ' };
     }
@@ -156,24 +190,21 @@ export async function setupFirstOwner(data: {
       reason: 'ลงทะเบียนผู้ดูแลหลักคนแรกของระบบ',
     });
 
-    const session = createSession(user.id);
-    return {
-      user: sanitizeUser(user),
-      token: session.token,
-      expiresAt: session.expiresAt,
-    };
+    return sanitizeUser(user);
   });
+  const session = await createSession(owner.id);
+  return { user: owner, token: session.token, expiresAt: session.expiresAt };
 }
 
 export async function loginWithPassword(emailInput: string, password: string) {
-  await ensurePgHydrated();
+  await refreshDb();
   const db = loadDb();
   const email = emailInput.toLowerCase();
   const user = db.users.find((u) => u.email === email);
   if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
     throw { status: 401, message: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง หรือบัญชีถูกระงับการใช้งาน' };
   }
-  const session = createSession(user.id);
+  const session = await createSession(user.id);
   await withDbTransaction((mutableDb) => {
     appendAuditLog(mutableDb, {
       actor: { id: user.id, name: user.name, role: user.role },
@@ -192,7 +223,7 @@ export async function loginWithPassword(emailInput: string, password: string) {
 }
 
 export async function logoutToken(token: string | null, actor: SafeUser) {
-  if (token) revokeSession(token);
+  if (token) await revokeSession(token);
   await withDbTransaction((db) => {
     appendAuditLog(db, {
       actor,
@@ -250,7 +281,7 @@ export async function updateTeamUser(
   targetId: string,
   data: { name?: string; role?: UserRole; title?: string; isActive?: boolean; newPassword?: string },
 ): Promise<SafeUser> {
-  return withDbTransaction((db) => {
+  const updated = await withDbTransaction((db) => {
     const target = db.users.find((u) => u.id === targetId);
     if (!target) throw { status: 404, message: 'ไม่พบผู้ใช้งานที่ระบุ' };
     if (target.role === 'OWNER' && actor.role !== 'OWNER') {
@@ -269,11 +300,9 @@ export async function updateTeamUser(
     if (data.title !== undefined) target.title = data.title;
     if (data.isActive !== undefined) {
       target.isActive = data.isActive;
-      if (!data.isActive) revokeUserSessions(target.id);
     }
     if (data.newPassword) {
       target.passwordHash = hashPassword(data.newPassword);
-      revokeUserSessions(target.id);
     }
     target.updatedAt = new Date().toISOString();
 
@@ -288,4 +317,6 @@ export async function updateTeamUser(
     });
     return sanitizeUser(target);
   });
+  if (data.isActive === false || data.newPassword) await revokeUserSessions(targetId);
+  return updated;
 }

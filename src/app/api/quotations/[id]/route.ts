@@ -5,7 +5,7 @@ import { handleServiceError, jsonError, jsonOk } from '@/modules/shared/http.ts'
 
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    requireAuthUser(req.headers);
+    await requireAuthUser(req.headers);
     const { id } = await context.params;
     return jsonOk({ quotation: getQuotationById(id) });
   } catch (err) {
@@ -15,7 +15,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
 
 export async function PUT(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = requireAuthUser(req.headers);
+    const actor = await requireAuthUser(req.headers);
     const { id } = await context.params;
     const body = await req.json();
     const parsed = quotationInputSchema.safeParse(body);

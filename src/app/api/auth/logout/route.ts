@@ -3,7 +3,7 @@ import { getBearerTokenFromHeaders, handleServiceError, jsonOk } from '@/modules
 
 export async function POST(req: Request) {
   try {
-    const user = requireAuthUser(req.headers);
+    const user = await requireAuthUser(req.headers);
     await logoutToken(getBearerTokenFromHeaders(req.headers), user);
     return jsonOk({ ok: true });
   } catch (err) {

@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 
 export async function POST(req: Request) {
   try {
-    const actor = requireAuthUser(req.headers);
+    const actor = await requireAuthUser(req.headers);
     const body = await req.json();
     const parsed = voiceConfirmQuotationSchema.safeParse(body);
     if (!parsed.success) {

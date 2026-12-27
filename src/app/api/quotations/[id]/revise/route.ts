@@ -4,7 +4,7 @@ import { handleServiceError, jsonOk } from '@/modules/shared/http.ts';
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = requireAuthUser(req.headers);
+    const actor = await requireAuthUser(req.headers);
     const { id } = await context.params;
     return jsonOk({ quotation: await reviseQuotation(actor, id) }, 201);
   } catch (err) {

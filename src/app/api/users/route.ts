@@ -4,7 +4,7 @@ import { handleServiceError, jsonError, jsonOk } from '@/modules/shared/http.ts'
 
 export async function GET(req: Request) {
   try {
-    requireRoleUser(req.headers, 'OWNER', 'ADMIN');
+    await requireRoleUser(req.headers, 'OWNER', 'ADMIN');
     return jsonOk({ users: listUsers() });
   } catch (err) {
     return handleServiceError(err);
@@ -13,7 +13,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const actor = requireRoleUser(req.headers, 'OWNER', 'ADMIN');
+    const actor = await requireRoleUser(req.headers, 'OWNER', 'ADMIN');
     const body = await req.json();
     const parsed = createUserSchema.safeParse(body);
     if (!parsed.success) {

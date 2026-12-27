@@ -6,7 +6,7 @@ export const runtime = 'nodejs';
 
 export async function POST(req: Request) {
   try {
-    requireRoleUser(req.headers, 'OWNER', 'ADMIN');
+    await requireRoleUser(req.headers, 'OWNER', 'ADMIN');
     const status = await testAiConnection();
     return jsonOk({ status }, 200);
   } catch (err) {

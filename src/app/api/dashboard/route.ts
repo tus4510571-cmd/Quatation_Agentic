@@ -4,7 +4,7 @@ import { handleServiceError, jsonOk } from '@/modules/shared/http.ts';
 
 export async function GET(req: Request) {
   try {
-    requireAuthUser(req.headers);
+    await requireAuthUser(req.headers);
     return jsonOk(getDashboardSummary());
   } catch (err) {
     return handleServiceError(err);

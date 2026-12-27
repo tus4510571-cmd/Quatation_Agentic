@@ -4,7 +4,7 @@ import { handleServiceError, jsonOk } from '@/modules/shared/http.ts';
 
 export async function GET(req: Request) {
   try {
-    requireAuthUser(req.headers);
+    await requireAuthUser(req.headers);
     const { searchParams } = new URL(req.url);
     const limitRaw = searchParams.get('limit');
     const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 100;

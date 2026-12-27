@@ -4,7 +4,7 @@ import { handleServiceError, jsonError, jsonOk } from '@/modules/shared/http.ts'
 
 export async function PUT(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = requireRoleUser(req.headers, 'OWNER', 'ADMIN');
+    const actor = await requireRoleUser(req.headers, 'OWNER', 'ADMIN');
     const { id } = await context.params;
     const body = await req.json();
     const parsed = updateUserSchema.safeParse(body);

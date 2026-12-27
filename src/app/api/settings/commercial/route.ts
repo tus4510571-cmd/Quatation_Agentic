@@ -5,7 +5,7 @@ import { handleServiceError, jsonError, jsonOk } from '@/modules/shared/http.ts'
 
 export async function PUT(req: Request) {
   try {
-    const actor = requireRoleUser(req.headers, 'OWNER', 'ADMIN');
+    const actor = await requireRoleUser(req.headers, 'OWNER', 'ADMIN');
     const body = await req.json();
     const parsed = commercialSettingsSchema.safeParse(body);
     if (!parsed.success) {

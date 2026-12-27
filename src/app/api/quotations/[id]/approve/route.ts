@@ -4,7 +4,7 @@ import { handleServiceError, jsonOk } from '@/modules/shared/http.ts';
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = requireRoleUser(req.headers, 'OWNER', 'ADMIN');
+    const actor = await requireRoleUser(req.headers, 'OWNER', 'ADMIN');
     const { id } = await context.params;
     const body = await req.json().catch(() => ({}));
     const reason = typeof body?.reason === 'string' ? body.reason : undefined;

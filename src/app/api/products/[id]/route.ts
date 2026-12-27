@@ -5,7 +5,7 @@ import { handleServiceError, jsonError, jsonOk } from '@/modules/shared/http.ts'
 
 export async function PUT(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = requireAuthUser(req.headers);
+    const actor = await requireAuthUser(req.headers);
     const { id } = await context.params;
     const body = await req.json();
     const parsed = productSchema.safeParse(body);
@@ -21,7 +21,7 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
 
 export async function DELETE(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = requireRoleUser(req.headers, 'OWNER', 'ADMIN');
+    const actor = await requireRoleUser(req.headers, 'OWNER', 'ADMIN');
     const { id } = await context.params;
     const deletedId = await deleteProduct(actor, id);
     return jsonOk({ ok: true, id: deletedId });

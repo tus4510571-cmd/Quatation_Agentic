@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 
 export async function PUT(req: Request) {
   try {
-    const actor = requireRoleUser(req.headers, 'OWNER', 'ADMIN');
+    const actor = await requireRoleUser(req.headers, 'OWNER', 'ADMIN');
     const body = await req.json();
     const parsed = aiProviderSettingsSchema.safeParse(body);
     if (!parsed.success) {
