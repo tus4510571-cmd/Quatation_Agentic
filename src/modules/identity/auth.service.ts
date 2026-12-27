@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { SafeUser, UserEntity, UserRole } from '@shared-types/index';
 import { serverEnv } from '../config/env.ts';
-import { loadDb, withDbTransaction } from '../shared/store.ts';
+import { ensurePgHydrated, loadDb, withDbTransaction } from '../shared/store.ts';
 import { appendAuditLog } from '../audit/audit.service.ts';
 import { getBearerTokenFromHeaders } from '../shared/http.ts';
 
@@ -165,6 +165,7 @@ export async function setupFirstOwner(data: {
 }
 
 export async function loginWithPassword(emailInput: string, password: string) {
+  await ensurePgHydrated();
   const db = loadDb();
   const email = emailInput.toLowerCase();
   const user = db.users.find((u) => u.email === email);

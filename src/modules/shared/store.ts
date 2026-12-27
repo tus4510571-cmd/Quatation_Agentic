@@ -88,6 +88,10 @@ function ensureDirs(): void {
   }
 }
 
+export async function ensurePgHydrated(): Promise<void> {
+  await hydrateFromPg();
+}
+
 export function loadDb(): DatabaseSchema {
   if (globalThis._autoQuoteDbCache) return globalThis._autoQuoteDbCache;
   ensureDirs();
