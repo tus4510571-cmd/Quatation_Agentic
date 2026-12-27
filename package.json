@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node scripts/start-dev.mjs",
     "build": "next build",
-    "start": "next start -p 3000 -H 0.0.0.0",
+    "start": "next start -H 0.0.0.0",
     "api:dev": "tsx apps/api/src/server.ts",
     "clean": "rm -rf .next dist server.js",
     "lint": "tsc --noEmit"
