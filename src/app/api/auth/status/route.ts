@@ -1,6 +1,10 @@
 import { getAuthStatus } from '@/modules/identity/auth.service.ts';
-import { jsonOk } from '@/modules/shared/http.ts';
+import { handleServiceError, jsonOk } from '@/modules/shared/http.ts';
 
 export async function GET() {
-  return jsonOk(getAuthStatus());
+  try {
+    return jsonOk(await getAuthStatus());
+  } catch (err) {
+    return handleServiceError(err);
+  }
 }

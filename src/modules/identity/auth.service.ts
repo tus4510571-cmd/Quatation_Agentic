@@ -112,7 +112,8 @@ export function requireRoleUser(headers: Headers, ...allowedRoles: UserRole[]): 
   return user;
 }
 
-export function getAuthStatus() {
+export async function getAuthStatus() {
+  await ensurePgHydrated();
   const db = loadDb();
   return {
     needsSetup: db.users.length === 0,

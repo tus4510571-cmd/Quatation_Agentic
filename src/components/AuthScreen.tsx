@@ -5,6 +5,7 @@ import type { SafeUser } from '../types/index.ts';
 import { CompanyLogoMark } from './PrivateImage.tsx';
 
 interface AuthScreenProps {
+  statusError: string | null;
   needsSetup: boolean;
   companyNameTh: string;
   companyNameEn: string;
@@ -12,6 +13,7 @@ interface AuthScreenProps {
 }
 
 export function AuthScreen({
+  statusError,
   needsSetup,
   companyNameTh,
   companyNameEn,
@@ -23,7 +25,7 @@ export function AuthScreen({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(statusError);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

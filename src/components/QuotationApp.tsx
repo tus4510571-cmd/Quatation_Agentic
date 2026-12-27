@@ -26,6 +26,7 @@ interface Toast {
 export function QuotationApp() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [companyInfo, setCompanyInfo] = useState({
     th: 'บริษัท นอร์ธเทค โซลูชั่นส์ จำกัด',
     en: 'Northtech Solutions Co., Ltd.',
@@ -57,7 +58,9 @@ export function QuotationApp() {
         setNeedsSetup(res.needsSetup);
         setCompanyInfo({ th: res.companyNameTh, en: res.companyNameEn });
       })
-      .catch(() => {})
+      .catch((err) => {
+        setStatusError(err instanceof Error ? err.message : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้');
+      })
       .finally(() => setCheckingAuth(false));
   }, [notify]);
 
@@ -105,6 +108,7 @@ export function QuotationApp() {
   if (!user) {
     return (
       <AuthScreen
+        statusError={statusError}
         needsSetup={needsSetup}
         companyNameTh={companyInfo.th}
         companyNameEn={companyInfo.en}

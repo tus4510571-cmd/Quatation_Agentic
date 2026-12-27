@@ -12,6 +12,7 @@ declare global {
   var _autoQuoteWriteQueue: Promise<void> | undefined;
   var _autoQuotePgPool: Pool | undefined;
   var _autoQuotePgHydrated: boolean | undefined;
+  var _autoQuotePgHydration: Promise<void> | undefined;
 }
 
 function getPgPool(): Pool | null {
@@ -38,54 +39,54 @@ async function ensurePgTable(pool: Pool): Promise<void> {
   `);
 }
 
+const dbUnavailable = () => ({
+  status: 503,
+  message: 'เชื่อมต่อฐานข้อมูลไม่ได้ กรุณาตรวจสอบค่า DATABASE_URL ของเซิร์ฟเวอร์',
+});
+
 async function hydrateFromPg(): Promise<void> {
   if (globalThis._autoQuotePgHydrated) return;
   const pool = getPgPool();
   if (!pool) return;
-  try {
-    await ensurePgTable(pool);
-    const res = await pool.query<{ data: DatabaseSchema }>(
-      'SELECT data FROM autoquote_state WHERE id = $1 LIMIT 1',
-      ['primary'],
-    );
-    if (res.rows[0]?.data) {
-      const parsed = res.rows[0].data;
-      if (!parsed.settings.aiProvider) {
-        parsed.settings.aiProvider = { ...DEFAULT_AI_PROVIDER };
+  // Share one in-flight load so a late response cannot replace a cache that was already changed.
+  globalThis._autoQuotePgHydration ??= (async () => {
+    try {
+      await ensurePgTable(pool);
+      const res = await pool.query<{ data: DatabaseSchema }>(
+        'SELECT data FROM autoquote_state WHERE id = $1 LIMIT 1',
+        ['primary'],
+      );
+      if (res.rows[0]?.data) {
+        const parsed = res.rows[0].data;
+        if (!parsed.settings.aiProvider) {
+          parsed.settings.aiProvider = { ...DEFAULT_AI_PROVIDER };
+        }
+        globalThis._autoQuoteDbCache = parsed;
+      } else {
+        await persistToPg(loadDb());
       }
-      globalThis._autoQuoteDbCache = parsed;
-    } else if (globalThis._autoQuoteDbCache) {
-      await persistToPg(globalThis._autoQuoteDbCache);
+      globalThis._autoQuotePgHydrated = true;
+    } catch (err) {
+      console.error('PostgreSQL hydration failed:', err);
+      // In production, continuing with the local file could later overwrite the real data.
+      if (serverEnv.isProd) throw dbUnavailable();
+    } finally {
+      globalThis._autoQuotePgHydration = undefined;
     }
-    globalThis._autoQuotePgHydrated = true;
-  } catch (err) {
-    console.error('PostgreSQL hydration failed (using local cache):', err);
-  }
+  })();
+  await globalThis._autoQuotePgHydration;
 }
 
 async function persistToPg(data: DatabaseSchema): Promise<void> {
   const pool = getPgPool();
   if (!pool) return;
-  try {
-    await ensurePgTable(pool);
-    await pool.query(
-      `INSERT INTO autoquote_state (id, data, updated_at)
-       VALUES ($1, $2::jsonb, NOW())
-       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
-      ['primary', JSON.stringify(data)],
-    );
-  } catch (err) {
-    console.error('PostgreSQL persist failed:', err);
-  }
-}
-
-function ensureDirs(): void {
-  if (!fs.existsSync(serverEnv.dataDir)) {
-    fs.mkdirSync(serverEnv.dataDir, { recursive: true });
-  }
-  if (!fs.existsSync(serverEnv.privateStorageDir)) {
-    fs.mkdirSync(serverEnv.privateStorageDir, { recursive: true });
-  }
+  await ensurePgTable(pool);
+  await pool.query(
+    `INSERT INTO autoquote_state (id, data, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+    ['primary', JSON.stringify(data)],
+  );
 }
 
 export async function ensurePgHydrated(): Promise<void> {
@@ -94,7 +95,6 @@ export async function ensurePgHydrated(): Promise<void> {
 
 export function loadDb(): DatabaseSchema {
   if (globalThis._autoQuoteDbCache) return globalThis._autoQuoteDbCache;
-  ensureDirs();
   if (fs.existsSync(DB_FILE)) {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf8');
@@ -111,17 +111,29 @@ export function loadDb(): DatabaseSchema {
     }
   }
   const initial = createInitialSeedData();
-  persistSync(initial);
   globalThis._autoQuoteDbCache = initial;
-  void hydrateFromPg();
   return initial;
 }
 
-function persistSync(data: DatabaseSchema): void {
-  ensureDirs();
+function persistToFile(data: DatabaseSchema): void {
+  fs.mkdirSync(serverEnv.dataDir, { recursive: true });
   const tmpFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf8');
   fs.renameSync(tmpFile, DB_FILE);
+}
+
+async function persist(data: DatabaseSchema): Promise<void> {
+  // PostgreSQL is the only store once it is loaded; hosts like Vercel have a read-only disk.
+  if (!globalThis._autoQuotePgHydrated) {
+    persistToFile(data);
+    return;
+  }
+  try {
+    await persistToPg(data);
+  } catch (err) {
+    console.error('PostgreSQL persist failed:', err);
+    throw dbUnavailable();
+  }
 }
 
 /**
@@ -140,10 +152,16 @@ export async function withDbTransaction<T>(
   try {
     await hydrateFromPg();
     const db = loadDb();
-    const result = await mutator(db);
-    persistSync(db);
-    await persistToPg(db);
-    return result;
+    const before = structuredClone(db);
+    try {
+      const result = await mutator(db);
+      await persist(db);
+      return result;
+    } catch (err) {
+      // Never keep serving changes that were not saved.
+      globalThis._autoQuoteDbCache = before;
+      throw err;
+    }
   } finally {
     release();
   }
